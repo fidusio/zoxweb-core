@@ -22,10 +22,7 @@ import org.zoxweb.shared.http.*;
 import org.zoxweb.shared.net.IPAddress;
 import org.zoxweb.shared.net.ProxyType;
 import org.zoxweb.shared.task.ConsumerCallback;
-import org.zoxweb.shared.util.Const;
-import org.zoxweb.shared.util.ParamUtil;
-import org.zoxweb.shared.util.RateCounter;
-import org.zoxweb.shared.util.SUS;
+import org.zoxweb.shared.util.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +79,7 @@ public final class HTTPCallTool {
             //int index = 0;
             int repeat = params.intValue("-r", 1);
             List<String> urls = params.lookup("-url");
+            List<String> hdrs = params.lookup("-hdr");
             //String uri = params.stringValue("-uri", true);
             HTTPMethod httpMethod = HTTPMethod.lookup(params.stringValue("-m", "GET"));
             String contentFilename = params.stringValue("-c", true);
@@ -122,8 +120,16 @@ public final class HTTPCallTool {
                 else
                     hmci.setHeader(HTTPHeader.CONNECTION, "Keep-Alive");
 
-                if (content != null)
+                if (content != null) {
                     hmci.setContent(content);
+                    System.out.println(new String(hmci.getContent()));
+                }
+                if(SUS.isNotEmpty(hdrs)) {
+                    for (String hdr : hdrs) {
+                        NamedValue<?> h = HTTPHeaderParser.parseFullHeaderLine(hdr);
+                        hmci.getHeaders().add(h);
+                    }
+                }
                 log.getLogger().info("HMCI: " + GSONUtil.toJSONDefault(hmci, true));
                 if (user != null && password != null)
                     hmci.setBasicAuthorization(user, password);

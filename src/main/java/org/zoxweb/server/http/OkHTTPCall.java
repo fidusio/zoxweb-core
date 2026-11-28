@@ -210,9 +210,9 @@ public class OkHTTPCall {
 
         // allow redirect
         builder.followRedirects(enableRedirect).followSslRedirects(enableRedirect);
-        if (proxy != null) {
+        if (proxy != null)
             builder.setProxy$okhttp(IOUtil.toProxy(proxy));
-        }
+
         if (connectionPool > 0)
             builder.connectionPool(new ConnectionPool(connectionPool, kaTimeoutSecond, TimeUnit.SECONDS));
         if (executorService != null)
@@ -237,7 +237,7 @@ public class OkHTTPCall {
                     timeout = HTTPMessageConfigInterface.DEFAULT_TIMEOUT_20_SECOND;
                 else
                     timeout = TimeUnit.SECONDS.convert(timeout, TimeUnit.MILLISECONDS);
-                okHttpClient = createOkHttpBuilder(null, hmci.isRedirectEnabled(), hmci.getProxyAddress(), timeout, !hmci.isSecureCheckEnabled(), 0, 0).build();
+                okHttpClient = createOkHttpBuilder(null, hmci.isRedirectEnabled(), hmci.getProxyAddress(), timeout, hmci.isSecureCheckEnabled(), 0, 0).build();
             } else
                 okHttpClient = hmci.isSecureCheckEnabled() ? sslEnabledClient : sslDisabledClient;
         } else

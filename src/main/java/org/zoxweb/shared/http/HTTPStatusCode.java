@@ -22,24 +22,23 @@ package org.zoxweb.shared.http;
  *
  * @author mnael
  */
-public enum HTTPStatusCode
-{
+public enum HTTPStatusCode {
     /**
      * 100 Continue
      */
-	CONTINUE(100, "Continue"),
+    CONTINUE(100, "Continue"),
     /**
      * 101 Switching Protocol
      */
-	SWITCHING_PROTOCOLS(101, "Switching Protocols"),
+    SWITCHING_PROTOCOLS(101, "Switching Protocols"),
     PROCESSING(102, "Processing"),
     /**
      * 103
      */
     EARLY_HINTS(103, "Early Hints"),
-	
-	
-	/**
+
+
+    /**
      * 200 OK.
      */
     OK(200, "OK"),
@@ -235,7 +234,6 @@ public enum HTTPStatusCode
     UNAVAILABLE_FOR_LEGAL_REASONS(451, "Unavailable For Legal Reasons"),
 
 
-
     /**
      * 500 Internal Server Error.
      */
@@ -282,70 +280,85 @@ public enum HTTPStatusCode
     NETWORK_AUTHENTICATION_REQUIRED(511, "Network Authentication Required"),
 
 
-	
-	;
-	
-	/**
-	 * Status code family categories based on the first digit of the status code.
-	 */
-	public enum Family {INFORMATIONAL, SUCCESSFUL, REDIRECTION, CLIENT_ERROR, SERVER_ERROR, OTHER}
+    ;
 
-	/** The numeric HTTP status code */
-	public final int CODE;
-	/** The reason phrase describing the status */
-	public final String REASON;
-	/** The family category of this status code */
-	public final Family FAMILY;
+    /**
+     * Status code family categories based on the first digit of the status code.
+     */
+    public enum Family {INFORMATIONAL, SUCCESSFUL, REDIRECTION, CLIENT_ERROR, SERVER_ERROR, OTHER}
 
-	/**
-	 * Constructs an HTTPStatusCode with the specified code and reason.
-	 *
-	 * @param value  the numeric status code
-	 * @param reason the reason phrase
-	 */
-	HTTPStatusCode(int value, String reason)
-	{
-		CODE = value;
-		REASON = reason;
-		FAMILY = familyByCode(value);
-	}
+    /**
+     * The numeric HTTP status code
+     */
+    public final int CODE;
+    /**
+     * The reason phrase describing the status
+     */
+    public final String REASON;
+    /**
+     * The family category of this status code
+     */
+    public final Family FAMILY;
 
-	/**
-	 * Looks up an HTTPStatusCode by its numeric code.
-	 *
-	 * @param val the status code to look up
-	 * @return the matching HTTPStatusCode, or null if not found
-	 */
-	public static HTTPStatusCode statusByCode(int val)
-	{
-		for(HTTPStatusCode temp :  HTTPStatusCode.values())
-		{
-			if (val == temp.CODE)
-			{
-				return temp;
-			}
-		}
-		return null;
-	}
+    /**
+     * Constructs an HTTPStatusCode with the specified code and reason.
+     *
+     * @param value  the numeric status code
+     * @param reason the reason phrase
+     */
+    HTTPStatusCode(int value, String reason) {
+        CODE = value;
+        REASON = reason;
+        FAMILY = familyByCode(value);
+    }
 
-	/**
-	 * Determines the family category for a status code.
-	 *
-	 * @param httpStatusCode the status code
-	 * @return the Family of the status code
-	 * @throws IllegalArgumentException if the status code is invalid
-	 */
-	public static Family familyByCode(int httpStatusCode)
-	{
-		switch(httpStatusCode/100) 
-		{
-        case 1:  return Family.INFORMATIONAL;
-        case 2:  return Family.SUCCESSFUL;
-        case 3:  return Family.REDIRECTION;
-        case 4:  return Family.CLIENT_ERROR;
-        case 5:  return Family.SERVER_ERROR;
-		}
-		
-		throw new IllegalArgumentException("Invalid http status code " + httpStatusCode);
-	}
+    /**
+     * Looks up an HTTPStatusCode by its numeric code.
+     *
+     * @param intStatus the status code to look up
+     * @return the matching HTTPStatusCode, or null if not found
+     */
+    public static HTTPStatusCode statusByCode(int intStatus) {
+        return statusByCode(intStatus, null);
+    }
+
+
+    /**
+     * Looks up an HTTPStatusCode by its numeric code if not found return th defaultStatus
+     * @param intStatus the status code to look up
+     * @param defaultStatus if not found
+     * @return the matching HTTPStatusCode, or defaultStatus if not found
+     */
+    public static HTTPStatusCode statusByCode(int intStatus, HTTPStatusCode defaultStatus) {
+        for (HTTPStatusCode temp : HTTPStatusCode.values()) {
+            if (intStatus == temp.CODE) {
+                return temp;
+            }
+        }
+        return defaultStatus;
+    }
+
+    /**
+     * Determines the family category for a status code.
+     *
+     * @param httpStatusCode the status code
+     * @return the Family of the status code
+     * @throws IllegalArgumentException if the status code is invalid
+     */
+    public static Family familyByCode(int httpStatusCode) {
+        switch (httpStatusCode / 100) {
+            case 1:
+                return Family.INFORMATIONAL;
+            case 2:
+                return Family.SUCCESSFUL;
+            case 3:
+                return Family.REDIRECTION;
+            case 4:
+                return Family.CLIENT_ERROR;
+            case 5:
+                return Family.SERVER_ERROR;
+        }
+
+        throw new IllegalArgumentException("Invalid http status code " + httpStatusCode);
+    }
 }
