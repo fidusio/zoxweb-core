@@ -23,6 +23,7 @@ import org.zoxweb.shared.util.NVConfigEntity.ArrayType;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.List;
 
 /**
@@ -330,7 +331,7 @@ public class HTTPMessageConfig
     }
 
     @Override
-    public InputStream getContentAsISIfAvailable(){
+    public InputStream getContentAsISIfAvailable() {
         return contentAsIS;
     }
 
@@ -835,7 +836,7 @@ public class HTTPMessageConfig
 
     @Override
     public void setTransferChunked(boolean enable) {
-        if(enable)
+        if (enable)
             getHeaders().add(HTTPHeader.TRANSFER_ENCODING, HTTPMediaType.CHUNKED.getValue());
         else
             getHeaders().remove(HTTPHeader.TRANSFER_ENCODING);
@@ -856,6 +857,28 @@ public class HTTPMessageConfig
 
     public String getUserAgent() {
         return getHeaders().getValue(HTTPHeader.USER_AGENT);
+    }
+
+    @Override
+    public HTTPMessageConfigInterface setOutputStream(OutputStream outputStream, boolean autoClose) {
+        if (outputStream != null) {
+            NamedValue<OutputStream> nv = new NamedValue<>(OUTPUT_TAG, outputStream);
+            nv.getProperties().build(new NVBoolean(AUTO_CLOSE, autoClose));
+
+            attachment().build(nv);
+        } else {
+            attachment().remove(OUTPUT_TAG);
+        }
+        return this;
+    }
+
+    public HTTPMessageConfigInterface setProgressMonitor(ProgressMonitor progressMonitor) {
+        if (progressMonitor != null) {
+            attachment().add(new NamedValue<ProgressMonitor>(MONITOR_TAG, progressMonitor));
+        } else {
+            attachment().remove(MONITOR_TAG);
+        }
+        return this;
     }
 
 
