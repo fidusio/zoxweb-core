@@ -577,9 +577,9 @@ public class OkHTTPCall {
      * carries the status, the headers and the duration with an empty content.
      * If a {@link ProgressMonitor} was attached with
      * {@link HTTPMessageConfigInterface#setProgressMonitor(ProgressMonitor)}, it is
-     * notified after each chunk with the number of bytes of that chunk, a delta the
-     * observer sums, and the response content length, -1 if the server does not
-     * announce it.</li>
+     * notified after each chunk with the total number of bytes written so far, a
+     * running sum and not the size of the chunk, and the response content length,
+     * -1 if the server does not announce it.</li>
      * </ul>
      * An unsuccessful response is always read in memory, even when an output stream
      * is attached, so the error body is available to the caller and nothing is
@@ -613,7 +613,7 @@ public class OkHTTPCall {
         HTTPResponseData hrd = null;
         Response response = null;
         NamedValue<OutputStream> nvOutputStream = hmci.attachment().getNV(HTTPMessageConfigInterface.OUTPUT_TAG);
-        NamedValue<ProgressMonitor> nvProgressMonitor =  hmci.attachment().getNV(HTTPMessageConfigInterface.MONITOR_TAG);
+        NamedValue<ProgressMonitor<Long>> nvProgressMonitor = hmci.attachment().getNV(HTTPMessageConfigInterface.MONITOR_TAG);
         try {
             response = okHttpClient.newCall(request).execute();
             if (log.isEnabled()) log.getLogger().info("response: " + response);
@@ -623,17 +623,19 @@ public class OkHTTPCall {
             if (nvOutputStream != null && response.isSuccessful()) {
                 // stream the body to the caller output stream instead of holding it in memory
                 OutputStream os = nvOutputStream.getValue();
-                ProgressMonitor monitor = nvProgressMonitor != null ? nvProgressMonitor.getValue() : null;
+                ProgressMonitor<Long> monitor = nvProgressMonitor != null ? nvProgressMonitor.getValue() : null;
                 long total = responseBody.contentLength(); // -1 when the server does not announce it
                 byte[] buffer = ByteBufferUtil.allocateByteArray(SharedIOUtil.K_8);
                 try {
                     InputStream is = responseBody.byteStream();
+                    long totalRead = 0;
                     int read;
                     while ((read = is.read(buffer)) != -1) {
                         os.write(buffer, 0, read);
-                        // ProgressMonitor contract: the delta since the previous update, not a running sum
+                        // ProgressMonitor contract: the running sum since the start, not the chunk size
                         if (monitor != null && read > 0) {
-                            monitor.update(read, total);
+                            totalRead += read;
+                            monitor.update(totalRead, total);
                         }
                     }
                     os.flush();

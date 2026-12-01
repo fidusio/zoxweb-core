@@ -572,10 +572,11 @@ public interface HTTPMessageConfigInterface
     /**
      * Set or clear the progress monitor of this message: the callback notified
      * while the response body is written to the output stream set with
-     * {@link #setOutputStream(OutputStream, boolean)}. Each notification carries
-     * the number of bytes written since the previous notification, a delta the
-     * observer sums as {@link ProgressMonitor} defines, and the expected total, the
-     * response content length, or -1 if the server does not announce it.
+     * {@link #setOutputStream(OutputStream, boolean)}. The unit is the byte and
+     * each notification is the one {@link ProgressMonitor} defines: the total
+     * number of bytes written so far, a running sum and not a delta, and the
+     * expected total, the response content length, or -1 if the server does not
+     * announce it.
      * The monitor is only used when an output stream is attached.
      * <p>
      * Like the output stream, the monitor is kept in the transient
@@ -588,7 +589,7 @@ public interface HTTPMessageConfigInterface
      * @param progressMonitor the monitor to attach, null removes the current one
      * @return this message config, for call chaining
      */
-    HTTPMessageConfigInterface setProgressMonitor(ProgressMonitor progressMonitor);
+    HTTPMessageConfigInterface setProgressMonitor(ProgressMonitor<Long> progressMonitor);
 
     /**
      * Set a header, replacing any header already set under the same name.

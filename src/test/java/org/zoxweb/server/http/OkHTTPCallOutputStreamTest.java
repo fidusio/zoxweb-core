@@ -58,19 +58,17 @@ public class OkHTTPCallOutputStreamTest {
      * Progress monitor that keeps every notification it received.
      */
     static class RecordingMonitor
-            implements ProgressMonitor {
+            implements ProgressMonitor<Long> {
+        // each entry is {current, max}
         final List<long[]> updates = new ArrayList<>();
 
         @Override
-        public void update(long delta, long total) {
-            updates.add(new long[]{delta, total});
+        public void update(Long current, Long max) {
+            updates.add(new long[]{current, max});
         }
 
-        long sum() {
-            long sum = 0;
-            for (long[] update : updates)
-                sum += update[0];
-            return sum;
+        long last() {
+            return updates.get(updates.size() - 1)[0];
         }
     }
 
@@ -148,21 +146,23 @@ public class OkHTTPCallOutputStreamTest {
     }
 
     @Test
-    public void progressMonitorReportsDeltas() throws IOException {
+    public void progressMonitorReportsRunningTotal() throws IOException {
         TrackingOutputStream out = new TrackingOutputStream();
         RecordingMonitor monitor = new RecordingMonitor();
 
         OkHTTPCall.send(get("file").setOutputStream(out, false).setProgressMonitor(monitor));
 
         assertArrayEquals(PAYLOAD, out.toByteArray());
-        assertFalse(monitor.updates.isEmpty(), "the monitor must be notified");
 
         assertTrue(monitor.updates.size() > 1, "a 1 MB body is many chunks");
+        long previous = 0;
         for (long[] update : monitor.updates) {
-            assertTrue(update[0] > 0 && update[0] <= 8192, "each update is one chunk, not a running sum: " + update[0]);
-            assertEquals(PAYLOAD.length, update[1], "total is the content length");
+            long chunk = update[0] - previous;
+            assertTrue(chunk > 0 && chunk <= 8192, "each update adds one chunk to the running total: " + chunk);
+            assertEquals(PAYLOAD.length, update[1], "max is the content length on every update");
+            previous = update[0];
         }
-        assertEquals(PAYLOAD.length, monitor.sum(), "the deltas add up to the full size");
+        assertEquals(PAYLOAD.length, monitor.last(), "the last update is the full size, a running total and not a delta");
     }
 
     @Test
@@ -175,9 +175,9 @@ public class OkHTTPCallOutputStreamTest {
         assertArrayEquals(PAYLOAD, out.toByteArray());
         assertFalse(monitor.updates.isEmpty(), "the monitor must be notified");
         for (long[] update : monitor.updates) {
-            assertEquals(-1, update[1], "total is -1 when the length is not announced");
+            assertEquals(-1, update[1], "max is -1 when the length is not announced");
         }
-        assertEquals(PAYLOAD.length, monitor.sum(), "the deltas add up to the full size");
+        assertEquals(PAYLOAD.length, monitor.last(), "the last update is the full size");
     }
 
     @Test
@@ -191,8 +191,7 @@ public class OkHTTPCallOutputStreamTest {
         assertEquals(404, e.getResponseData().getStatus());
         assertEquals(NOT_FOUND_BODY, e.getResponseData().getDataAsString(), "the error body stays in the exception");
         assertEquals(0, out.size(), "nothing is written to the stream on error");
-        assertTrue(monitor.updates.isEmpty(), "the monitor is not notified on error");
-        assertTrue(out.closed, "auto close applies on error too");
+        assertTrue(monitor.updates.isEmpty(), "the monitor is not notified on error");        assertTrue(out.closed, "auto close applies on error too");
     }
 
     @Test

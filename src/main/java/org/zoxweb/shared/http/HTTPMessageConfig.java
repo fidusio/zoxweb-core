@@ -872,9 +872,9 @@ public class HTTPMessageConfig
         return this;
     }
 
-    public HTTPMessageConfigInterface setProgressMonitor(ProgressMonitor progressMonitor) {
+    public HTTPMessageConfigInterface setProgressMonitor(ProgressMonitor<Long> progressMonitor) {
         if (progressMonitor != null) {
-            attachment().add(new NamedValue<ProgressMonitor>(MONITOR_TAG, progressMonitor));
+            attachment().add(new NamedValue<ProgressMonitor<Long>>(MONITOR_TAG, progressMonitor));
         } else {
             attachment().remove(MONITOR_TAG);
         }
