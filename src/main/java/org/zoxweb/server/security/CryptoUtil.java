@@ -1167,11 +1167,28 @@ public class CryptoUtil {
         SUS.checkIfNull("PKInfo null", pkInfo);
         if (sr == null)
             sr = SecUtil.defaultSecureRandom(); // get the default secure random
+        boolean mlKEM = CryptoConst.ML_KEM.equals(pkInfo.getType());
+        boolean mlDSA = CryptoConst.ML_DSA.equals(pkInfo.getType());
+        boolean edDSA = CryptoConst.ED_DSA.equals(pkInfo.getType());
+        // the parameter specs of the post-quantum and Edwards families are BouncyCastle's, so with no provider
+        // named the generator must be BouncyCastle's too: a JDK that has its own would refuse them
+        if (provider == null && (mlKEM || mlDSA || edDSA)) {
+            provider = SecUtil.BC_PROVIDER;
+        }
         KeyPairGenerator keyPairGenerator = provider != null ? KeyPairGenerator.getInstance(pkInfo.getType(), provider) : KeyPairGenerator.getInstance(pkInfo.getType());
         if ("RSA".equals(pkInfo.getType())) {
             keyPairGenerator.initialize(Integer.parseInt(pkInfo.getName()), sr);
         } else if ("EC".equals(pkInfo.getType())) {
             keyPairGenerator.initialize(new ECGenParameterSpec(pkInfo.getName()), sr);
+        } else if (mlKEM) {
+            // the entry's name is the parameter set: ML-KEM-512, ML-KEM-768, ML-KEM-1024
+            keyPairGenerator.initialize(org.bouncycastle.jcajce.spec.MLKEMParameterSpec.fromName(pkInfo.getName()), sr);
+        } else if (mlDSA) {
+            // the entry's name is the parameter set: ML-DSA-44, ML-DSA-65, ML-DSA-87
+            keyPairGenerator.initialize(org.bouncycastle.jcajce.spec.MLDSAParameterSpec.fromName(pkInfo.getName()), sr);
+        } else if (edDSA) {
+            // the entry's name is the curve: Ed25519
+            keyPairGenerator.initialize(new org.bouncycastle.jcajce.spec.EdDSAParameterSpec(pkInfo.getName()), sr);
         } else {
             throw new IllegalArgumentException("Unsupported key type: " + pkInfo.toCanonicalID());
         }

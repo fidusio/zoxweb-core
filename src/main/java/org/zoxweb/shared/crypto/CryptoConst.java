@@ -78,6 +78,9 @@ public final class CryptoConst {
 
     public static final String ML_KEM = "ML-KEM";
     public static final String ML_DSA = "ML-DSA";
+    /** The Edwards-curve signature family (RFC 8032) and its 255-bit curve. */
+    public static final String ED_DSA = "EdDSA";
+    public static final String ED_25519 = "Ed25519";
 
 
     public enum PKInfo
@@ -93,6 +96,10 @@ public final class CryptoConst {
         ML_KEM_512(CryptoAlgo.ML_KEM, CryptoConst.ML_KEM_512),
         ML_KEM_768(CryptoAlgo.ML_KEM,  CryptoConst.ML_KEM_768),
         ML_KEM_1024(CryptoAlgo.ML_KEM,  CryptoConst.ML_KEM_1024),
+        ML_DSA_44(CryptoAlgo.ML_DSA,  CryptoConst.ML_DSA_44),
+        ML_DSA_65(CryptoAlgo.ML_DSA, CryptoConst.ML_DSA_65),
+        ML_DSA_87(CryptoAlgo.ML_DSA,  CryptoConst.ML_DSA_87),
+        ED_25519(CryptoAlgo.ED_DSA, CryptoConst.ED_25519),
 
         ;
 
@@ -164,6 +171,7 @@ public final class CryptoConst {
         // Kyber/Dilithium algorithms are gone from BCPQC as of BC 1.85)
         ML_KEM(CryptoConst.ML_KEM),
         ML_DSA(CryptoConst.ML_DSA),
+        ED_DSA(CryptoConst.ED_DSA),
         ;
 
 

@@ -15,6 +15,7 @@
  */
 package org.zoxweb.shared.util;
 
+import org.zoxweb.shared.filters.FilterType;
 import org.zoxweb.shared.filters.ValueFilter;
 
 import java.util.Arrays;
@@ -203,7 +204,7 @@ public abstract class NVEntity
                             Object value = list.get(i);
                             if (value instanceof NVPair) {
                                 ((NVPair) value).setValue((String) vf.validate(((NVPair) value).getValue()));
-                            } else {
+                            } else  {
                                 value = vf.validate(value);
                             }
 
@@ -212,7 +213,8 @@ public abstract class NVEntity
 
                     } else {
                         if (nvcb.nvc.isMandatory() || v != null)
-                            v = (V) vf.validate(v);
+                            if(!FilterType.isOfType(vf, FilterType.ENCRYPT))
+                                v = (V) vf.validate(v);
 
                     }
 

@@ -23,8 +23,9 @@ import org.zoxweb.shared.util.SUS;
 import java.math.BigDecimal;
 
 /**
- * The filter type enum that implements ValueFilter which is has string set as 
+ * The filter type enum that implements ValueFilter which is has string set as
  * both the input and output.
+ *
  * @author mzebib
  */
 public enum FilterType
@@ -398,9 +399,10 @@ public enum FilterType
 
     /**
      * Validates the given value.
+     *
      * @param in value to be validated
      * @return validated acceptable value
-     * @throws NullPointerException if in is null
+     * @throws NullPointerException     if in is null
      * @throws IllegalArgumentException if in is invalid
      */
     public String validate(String in)
@@ -415,6 +417,7 @@ public enum FilterType
 
     /**
      * Maps the given class to the applicable primitive type if found, otherwise returns null.
+     *
      * @param clazz
      * @return filter type
      */
@@ -452,6 +455,7 @@ public enum FilterType
 
     /**
      * Maps the given NVConfig to the applicable primitive type. Otherwise, returns null.
+     *
      * @param nvc
      * @return filter type
      */
@@ -461,6 +465,7 @@ public enum FilterType
 
     /**
      * Converts the string value to given NVConfig type.
+     *
      * @param nvc
      * @param value
      * @return object value
@@ -471,6 +476,7 @@ public enum FilterType
 
     /**
      * Converts the string value to given class type.
+     *
      * @param clazz
      * @param value
      * @return object value
@@ -503,6 +509,10 @@ public enum FilterType
         }
 
         return value;
+    }
+
+    public static boolean isOfType(ValueFilter<?, ?> vf, FilterType ft) {
+        return ft != null && vf == ft;
     }
 
 }
