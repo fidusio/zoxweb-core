@@ -29,6 +29,7 @@ import org.zoxweb.shared.util.SUS;
 
 import java.io.*;
 import java.lang.management.ManagementFactory;
+import java.lang.management.OperatingSystemMXBean;
 import java.lang.management.RuntimeMXBean;
 import java.nio.file.Paths;
 import java.util.*;
@@ -537,4 +538,15 @@ public class RuntimeUtil {
         return Const.TimeInMillis.SECOND.mult((long) Double.parseDouble(content.split(" ")[0]));
     }
 
+
+    /**
+     * @return share of all cores this JVM is using, 0..1, or negative when the JVM cannot tell
+     */
+    public static double processCpuLoad() {
+        OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof com.sun.management.OperatingSystemMXBean) {
+            return ((com.sun.management.OperatingSystemMXBean) os).getProcessCpuLoad();
+        }
+        return -1;
+    }
 }

@@ -831,6 +831,10 @@ public final class Const {
             return (year % 400 == 0) || ((year % 100) != 0 && (year % 4 == 0));
         }
 
+        public int asInt() {
+            return (int) MILLIS;
+        }
+
     }
 
     public enum TimeZoneOffset
