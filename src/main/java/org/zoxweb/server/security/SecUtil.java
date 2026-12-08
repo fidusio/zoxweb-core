@@ -40,7 +40,9 @@ public final class SecUtil {
     private static final Map<Method, ResourceSecurity> methodResourceSecurityMap = new LinkedHashMap<>();
     private static final Map<String, CredentialHasher<?>> credentialHasherMap = new LinkedHashMap<>();
     private static volatile SecureRandom defaultSecureRandom = null;
+    private static volatile int defaultSecureRandomGetCounter = 0;
     private static final AtomicBoolean initialized = new AtomicBoolean(false);
+    public static final int RESEED_THRESHOLD = 256;
 
 
     public static final LockHolder SEC_LOCK = new LockHolder(new ReentrantLock());
@@ -565,28 +567,51 @@ public final class SecUtil {
      * The process-wide SecureRandom behind every nonce, key and KEM key pair. Created on first use:
      * from {@link #SECURE_RANDOM_ALGO} when a caller preset it, otherwise the first
      * {@link CryptoConst.SecureRandomType} the JVM supports. Never returns null.
+     * <p>
+     * The instance is never replaced, so callers that hold on to it (an {@code SSLContext}, a key
+     * generator) keep sharing the one source. Instead it is reseeded in place: once this method has
+     * been called more than {@link #RESEED_THRESHOLD} times, 32 bytes from
+     * {@link SecureRandom#generateSeed(int)} are mixed into the existing state and the count starts
+     * over. The count is of calls to this method, not of bytes drawn, and it is approximate under
+     * concurrency.
+     * <p>
+     * The reseed is defence in depth, not a security guarantee. It matters for a generator that is
+     * seeded once and never again ({@code SHA1PRNG}); {@code NativePRNG} and {@code DRBG} already
+     * manage their own entropy, and for them it is a harmless extra.
      */
     public static SecureRandom defaultSecureRandom() {
-        if (defaultSecureRandom == null) {
+        defaultSecureRandomGetCounter++;
+        if (defaultSecureRandom == null || defaultSecureRandomGetCounter > RESEED_THRESHOLD) {
 
             SEC_LOCK.lock(true);
             try {
-                if (defaultSecureRandom == null) {
-                    CryptoConst.SecureRandomType[] candidates = SECURE_RANDOM_ALGO != null
-                            ? new CryptoConst.SecureRandomType[]{SECURE_RANDOM_ALGO}
-                            : CryptoConst.SecureRandomType.values();
-                    for (CryptoConst.SecureRandomType srt : candidates) {
-                        try {
-                            defaultSecureRandom = newSecureRandom(srt);
-                            SECURE_RANDOM_ALGO = srt;
-                            break;
-                        } catch (NoSuchAlgorithmException e) {
-                            // try the next candidate
+                if (defaultSecureRandom == null || defaultSecureRandomGetCounter > RESEED_THRESHOLD) {
+                    if (log.isEnabled()) log.getLogger().info("update " + defaultSecureRandomGetCounter);
+
+                    if (defaultSecureRandom != null) {
+
+                        defaultSecureRandom.setSeed(defaultSecureRandom.generateSeed(32));
+                        defaultSecureRandomGetCounter = 0;
+                        return defaultSecureRandom;
+
+                    } else {
+                        CryptoConst.SecureRandomType[] candidates = SECURE_RANDOM_ALGO != null
+                                ? new CryptoConst.SecureRandomType[]{SECURE_RANDOM_ALGO}
+                                : CryptoConst.SecureRandomType.values();
+                        for (CryptoConst.SecureRandomType srt : candidates) {
+                            try {
+                                defaultSecureRandom = newSecureRandom(srt);
+                                SECURE_RANDOM_ALGO = srt;
+                                break;
+                            } catch (NoSuchAlgorithmException e) {
+                                // try the next candidate
+                            }
+                        }
+                        if (defaultSecureRandom == null) {
+                            throw new IllegalStateException("No SecureRandom available for " + SECURE_RANDOM_ALGO);
                         }
                     }
-                    if (defaultSecureRandom == null) {
-                        throw new IllegalStateException("No SecureRandom available for " + SECURE_RANDOM_ALGO);
-                    }
+
                 }
             } finally {
                 SEC_LOCK.unlock(true);
