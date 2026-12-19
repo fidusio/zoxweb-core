@@ -22,6 +22,7 @@ import org.zoxweb.server.net.NIOTunnel.NIOTunnelFactory;
 import org.zoxweb.server.net.security.IPBlockerListener;
 import org.zoxweb.server.net.security.SecureNetworkTunnel;
 import org.zoxweb.server.net.ssl.SSLContextInfo;
+import org.zoxweb.server.net.tunnel.TunnelFactory;
 import org.zoxweb.server.security.SecUtil;
 import org.zoxweb.server.task.TaskUtil;
 import org.zoxweb.server.util.GSONUtil;
@@ -30,6 +31,7 @@ import org.zoxweb.shared.data.GenConfig;
 import org.zoxweb.shared.io.SharedIOUtil;
 import org.zoxweb.shared.security.IPBlockerConfig;
 import org.zoxweb.shared.util.ArrayValues;
+import org.zoxweb.shared.util.GetNameValue;
 import org.zoxweb.shared.util.NVEntity;
 import org.zoxweb.shared.util.NVPair;
 import org.zoxweb.shared.util.NVStringList;
@@ -128,6 +130,10 @@ public class NIOConfig
                         ServerSocketChannel ssc = ServerSocketChannel.open();
 
                         ssc.bind(new InetSocketAddress(port), backlog);
+
+                        // a tunnel adds its remote connections to this same engine
+                        if (psf instanceof TunnelFactory && ((TunnelFactory) psf).getNIOSocket() == null)
+                            ((TunnelFactory) psf).setNIOSocket(nioSocket);
 
                         nioSocket.addServerSocket(ssc, psf);
                     }
@@ -268,6 +274,13 @@ public class NIOConfig
                         if (log.isEnabled()) log.getLogger().info("ssl_engine_found: " + ssl_engine);
                         if (rh != null)
                             nioTF.getProperties().add(rh);
+                        if (nioTF instanceof TunnelFactory) {
+                            for (String name : TunnelFactory.CONFIG_PROPERTIES) {
+                                GetNameValue<?> gnv = config.getProperties().get(name);
+                                if (gnv != null)
+                                    nioTF.getProperties().add(gnv);
+                            }
+                        }
                         if (ssl_engine != null) {
                             GenConfig sslContent = (GenConfig) genConfig.getContent().get(ssl_engine);
                             if (log.isEnabled()) log.getLogger().info("sslContent: " + sslContent);

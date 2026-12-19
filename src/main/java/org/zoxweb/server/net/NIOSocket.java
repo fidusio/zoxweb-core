@@ -209,7 +209,10 @@ public class NIOSocket
      * @throws IOException if the socket channel cannot be opened or connection initiation fails
      */
     public SelectionKey addClientSocket(TCPSessionCallback tsc) throws IOException {
-        return addClientSocket(tsc.getRemoteAddress(), tsc, tsc.timeoutInSec(), tsc.dnsResolver());
+        return addClientSocket(tsc, false);
+    }
+    public SelectionKey addClientSocket(TCPSessionCallback tsc, boolean synConnect) throws IOException {
+        return addClientSocket(tsc.getRemoteAddress(), tsc, tsc.timeoutInSec(), tsc.dnsResolver(), synConnect);
     }
 
     /**
@@ -234,7 +237,14 @@ public class NIOSocket
      * @throws IOException if the socket channel cannot be opened or connection initiation fails
      */
     public SelectionKey addClientSocket(TCPSessionCallback cc, int timeoutInSec) throws IOException {
-        return addClientSocket(cc.getRemoteAddress(), cc, timeoutInSec, cc.dnsResolver());
+        return addClientSocket(cc, timeoutInSec, false);
+    }
+    public SelectionKey addClientSocket(TCPSessionCallback cc, int timeoutInSec, boolean syncConnect) throws IOException {
+        return addClientSocket(cc.getRemoteAddress(), cc, timeoutInSec, cc.dnsResolver(), syncConnect);
+    }
+
+    public SelectionKey addClientSocket(InetSocketAddress sa, ConnectionCallback<?> cc, int timeoutInSec, DNSResolverInt resolver) throws IOException {
+        return addClientSocket(sa, cc, timeoutInSec, resolver, false);
     }
 
     /**
@@ -260,7 +270,7 @@ public class NIOSocket
      * @return the SocketChannel being connected (may not yet be connected when returned)
      * @throws IOException if the socket channel cannot be opened or connection initiation fails
      */
-    public SelectionKey addClientSocket(InetSocketAddress sa, ConnectionCallback<?> cc, int timeoutInSec, DNSResolverInt resolver) throws IOException {
+    public SelectionKey addClientSocket(InetSocketAddress sa, ConnectionCallback<?> cc, int timeoutInSec, DNSResolverInt resolver, boolean syncConnect) throws IOException {
         // Logic to be applied
         // 1. SocketChannel.open()
         // 2. configureBlocking(false)
@@ -277,15 +287,23 @@ public class NIOSocket
         channel.setOption(StandardSocketOptions.SO_REUSEADDR, true);
 
         // crucial here
-        channel.configureBlocking(false);
+        channel.configureBlocking(syncConnect);
         cc.setChannel(channel);
         try {
-            scheduledAttachment.setAppointment(taskSchedulerProcessor.queue(TimeInMillis.SECOND.mult(timeoutInSec), new NIOChannelMonitor(channel, selectorController, cc)));
-            //
-            if (channel.connect(sa)) {
-                // we connected ULTRA fast connection (loopback)
+            boolean connected;
+            if (syncConnect) {
+                // blocks the calling thread, at most timeoutInSec; throws SocketTimeoutException after that
+                channel.socket().connect(sa, (int) TimeInMillis.SECOND.mult(timeoutInSec));
+                connected = true;
+            } else {
+                scheduledAttachment.setAppointment(taskSchedulerProcessor.queue(TimeInMillis.SECOND.mult(timeoutInSec), new NIOChannelMonitor(channel, selectorController, cc)));
+                connected = channel.connect(sa);
+            }
+
+            if (connected) {
+                // connected: synchronous mode, or ULTRA fast connection (loopback)
                 SelectionKey selectionKey = selectorController.register(channel, 0, scheduledAttachment, false);
-                processConnectable(selectionKey);
+                processConnectable(selectionKey, syncConnect);
                 return selectionKey;
             }
             // connection is pending, register for OP_CONNECT
@@ -677,7 +695,7 @@ public class NIOSocket
                                         && key.channel().isOpen()
                                         && key.isConnectable()) {
                                     // this is used by client connection
-                                    processConnectable(key);
+                                    processConnectable(key, false);
 
                                 }
 
@@ -771,7 +789,7 @@ public class NIOSocket
         }
     }
 
-    private void processConnectable(SelectionKey key) throws IOException {
+    private void processConnectable(SelectionKey key, boolean syncConnect) throws IOException {
 
         // this is used by client connection
         // stop key interest first
@@ -798,7 +816,7 @@ public class NIOSocket
 
                 //**************************************************************************
 
-                if (executor != null)
+                if (!syncConnect && executor != null)
                     executor.execute(() -> {
                         try {
 

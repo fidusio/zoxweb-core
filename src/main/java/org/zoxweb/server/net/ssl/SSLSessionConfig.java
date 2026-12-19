@@ -133,7 +133,22 @@ public class SSLSessionConfig
                 selectorController.cancelSelectionKey(sslChannel);
                 selectorController.cancelSelectionKey(remoteChannel);
             }
-            SharedIOUtil.close((AutoCloseable) sslConnectionHelper, sslIOBuffers);
+            SharedIOUtil.close((AutoCloseable) sslConnectionHelper);
+            // The net out-buffer is shared with writer threads: every TLS write wraps into it
+            // under the output stream's monitor. Recycle the pair under that same monitor, so a
+            // write another thread has in flight is over before its buffer goes back to the
+            // pool — otherwise that thread keeps moving the position of a buffer the next
+            // session already owns. The wait is bounded: the channel is closed above, so the
+            // in-flight channel write fails at once; and a write arriving later is refused by
+            // the closed check in CommonChannelOutputStream.write.
+            BaseChannelOutputStream writeMonitor = sslOutputStream;
+            if (writeMonitor != null) {
+                synchronized (writeMonitor) {
+                    SharedIOUtil.close(sslIOBuffers);
+                }
+            } else {
+                SharedIOUtil.close(sslIOBuffers);
+            }
             ByteBufferUtil.cache(inDecryptionBuffer, inRemoteData);
             SharedIOUtil.close(sslOutputStream);
 

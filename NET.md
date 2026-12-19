@@ -52,10 +52,14 @@ logic lives in session callbacks. Layering is strict: transport (`NIOSocket`), c
    buffer handed to a callback is valid **only until the callback returns**; copy the
    bytes if you need them asynchronously.
 7. **The idle timeout is a security circuit breaker.** `ProtocolHandler`'s optional
-   `PHTimeout` (default ~2.5 min) hard-closes sessions with no I/O exchange — defense
+   `IOTimeout` (default ~2.5 min) hard-closes sessions with no I/O exchange — defense
    against idle-connection squatting (slowloris-style fd exhaustion). Enable it for
    request/response protocols; disable (`timeout=false`) only for protocols that
-   legitimately idle (tunnels, push channels).
+   legitimately idle (tunnels, push channels). The handler is a `UsageTracker`: the engine
+   records its usage on every read event and its output stream on every write, so traffic
+   in either direction keeps the session alive. `IOTimeout` is a standalone class that
+   watches any set of `UsageTracker`s (`addUsageTracker` / `removeUsageTracker`): it closes
+   all of them once none was used for a full period, and closing it cancels its timer.
 8. **ACLs are checked inline on accept.** Denied connections are counted, logged,
    optionally published as `IPAddressEvent`s (for `IPBlockerListener` auto-blocking), and
    closed. Loopback is always allowed.
@@ -198,11 +202,77 @@ no ordering guarantees across packets.
 
 ### Recipe E — Tunnels / port forwarding
 
-- **Plain relay**: `nioSocket.addServerSocket(port, 128, new NIOTunnel.NIOTunnelFactory(new IPAddress("host:port")))` —
-  bidirectional byte relay, zero protocol code.
-- **TLS-terminating tunnel**: `new SSLNIOSocketHandlerFactory(serverTLS, remoteIPAddress)` —
-  decrypts inbound TLS, forwards plaintext to the remote, re-encrypts responses. Zero
-  protocol code (a built-in tunnel callback is used when no session callback is given).
+- **Universal tunnel** (`org.zoxweb.server.net.tunnel.TunnelFactory`): one factory, each
+  side plain or TLS independently — configuration, zero protocol code.
+
+  ```java
+  // TunnelFactory(backend, serverTLS-or-null, remoteSSL, remoteCertValidation)
+  // .setNIOSocket(nioSocket): the engine the remote connections are added to
+  nioSocket.addServerSocket(2222, 128, new TunnelFactory(backend, null,      false, true).setNIOSocket(nioSocket)); // plain -> plain
+  nioSocket.addServerSocket(8443, 256, new TunnelFactory(backend, serverTLS, false, true).setNIOSocket(nioSocket)); // TLS   -> plain (termination)
+  nioSocket.addServerSocket(8080, 256, new TunnelFactory(backend, null,      true,  true).setNIOSocket(nioSocket)); // plain -> TLS   (origination)
+  nioSocket.addServerSocket(9443, 256, new TunnelFactory(backend, serverTLS, true,  true).setNIOSocket(nioSocket)); // TLS   -> TLS   (re-encryption)
+  ```
+
+  - The server (accepted) connection comes first. Once it is established — at accept for a
+    plain one, at handshake completion for a TLS one — a `TunnelSession` is created on it and
+    becomes the attachment of its selection key: from then on the session, not the handler,
+    receives the connection's read events and reads it (a read loop for plain, the driver's
+    `publish` call for TLS).
+  - The remote connection is a `TCPSessionCallback` inside the session, given to
+    `NIOSocket.addClientSocket(remote, timeout, true)`: `NIOSocket` connects it,
+    synchronously, on that same worker. A remote that can't be reached closes everything
+    there. A plain remote is ready when the call returns; a TLS remote finishes its
+    handshake afterwards, over read events, and nothing waits for it.
+  - The session is the attachment of both keys, so one method,
+    `TunnelSession.accept(SelectionKey)`, receives the events of both connections and tells
+    them apart by the key.
+  - Server bytes that arrive before the remote is ready are held in a
+    `UByteArrayOutputStream` and written to the remote first when it becomes ready; after
+    that buffers are relayed directly. A server-speaks-first backend works.
+  - A plain server connection connects its remote in its setup, so the factory reports
+    `complexSetup` and the engine runs that setup on a worker, never on the selector thread.
+  - **Programmatic interception** — the factory is not required to decide the remote. A
+    `TunnelInterceptor` is called once, when an incoming connection is established (plain:
+    at accept; TLS: handshake done, so the requested domain is known) and before any data
+    is processed. It returns a `TunnelSession` created on that connection, or `null` for
+    regular processing:
+
+    ```java
+    TunnelInterceptor interceptor = connection ->
+        "backend.zoxweb.com".equals(connection.getSNIHostName())
+            ? new TunnelSession(nioSocket, connection, new IPAddress("10.0.0.5:8443"), true, true)
+            : null;                                    // regular processing
+    nioSocket.addServerSocket(443, 256, new TunnelFactory(serverTLS, interceptor, MyHTTPSession::new));
+    ```
+
+    The connection classes are `TunnelPlainHandler` and `TunnelSSLHandler`; they are public
+    and can be created by any `ProtocolFactory`. A factory creating `TunnelPlainHandler`
+    must report `isComplexSetup() == true`.
+  - Data crosses the session as plain text; each connection's output stream encrypts or not
+    on its own.
+  - A clean end of either connection closes both after the data already read is written,
+    held bytes included; an error closes both at once. There is no half-close. A connection
+    is closed by the worker that is reading it, or when no worker is reading it.
+  - A connection on a normal handler can also be converted by its own session:
+    `new TunnelSession(nioSocket, this, remote, remoteSSL, remoteCertValidation)`, then
+    `start()`, then `accept(buffer)` for bytes the session already holds.
+  - The backend certificate is validated against the JVM trust store unless
+    `remoteCertValidation` is false; pass a client-mode `SSLContextInfo` to the
+    three-argument constructor for custom trust material.
+  - The idle circuit breaker (`IOTimeout`) is off by default on a tunnel port
+    (`setTimeout(true)` to enable it). When it is on — and on a connection converted from a
+    normal handler, whose timer can't be turned off — bytes in either direction refresh it:
+    server reads through the session, remote bytes through the write to the server
+    connection's output stream. The backend connect timeout is
+    `setConnectTimeout(seconds)`, default 5.
+  - JSON (`NIOConfig`) properties: `remote_host`, `ssl_engine` (server TLS), `remote_ssl`,
+    `remote_cert_validation`, `timeout`, `connect_timeout`.
+- **Plain relay** (`NIOTunnel`): `nioSocket.addServerSocket(port, 128, new NIOTunnel.NIOTunnelFactory(new IPAddress("host:port")))` —
+  bidirectional byte relay; the remote is opened on the first client read.
+- **TLS-terminating tunnel** (built into `SSLNIOSocketHandler`): `new SSLNIOSocketHandlerFactory(serverTLS, remoteIPAddress)` —
+  decrypts inbound TLS, forwards plaintext to the remote, re-encrypts responses (a built-in
+  tunnel callback is used when no session callback is given).
 
 ### ACLs and auto-blocking (any recipe)
 

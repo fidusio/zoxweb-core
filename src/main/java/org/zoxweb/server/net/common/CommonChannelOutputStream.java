@@ -59,7 +59,15 @@ public class CommonChannelOutputStream
      */
     @Override
     public synchronized int write(ByteBuffer byteBuffer, boolean flip) throws IOException {
-        return isSSLMode() ?  SSLUtil.sslChunkedWrite(sslConfig, dataChannel, byteBuffer, usageTracker, this, flip) : plainWrite(byteBuffer, flip);
+        if (isSSLMode()) {
+            // The session's net out-buffer is recycled when the session closes, under this
+            // stream's monitor (SSLSessionConfig.close()). Checked here, under the same
+            // monitor: a write must never wrap into that buffer once the close has begun.
+            if (sslConfig.isClosed())
+                throw new IOException("SSL session closed");
+            return SSLUtil.sslChunkedWrite(sslConfig, dataChannel, byteBuffer, usageTracker, this, flip);
+        }
+        return plainWrite(byteBuffer, flip);
     }
 
 

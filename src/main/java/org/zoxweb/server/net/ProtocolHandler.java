@@ -17,7 +17,6 @@ package org.zoxweb.server.net;
 
 import org.zoxweb.server.logging.LogWrapper;
 import org.zoxweb.server.net.common.SKHandler;
-import org.zoxweb.server.task.TaskUtil;
 import org.zoxweb.shared.io.CloseableType;
 import org.zoxweb.shared.io.SharedIOUtil;
 import org.zoxweb.shared.util.*;
@@ -35,26 +34,6 @@ public abstract class ProtocolHandler
         implements GetName, GetDescription, CloseableType, UsageTracker, Consumer<SelectionKey>, SKHandler {
     public static final LogWrapper log = new LogWrapper(ProtocolHandler.class).setEnabled(false);
 
-    static class PHTimeout
-            implements Runnable {
-        protected final Appointment timeout;
-        protected final ProtocolHandler ph;
-
-        PHTimeout(ProtocolHandler ph, long duration) {
-            this.ph = ph;
-            timeout = TaskUtil.defaultTaskScheduler().queue(duration, this);
-        }
-
-        public void run() {
-            if (System.currentTimeMillis() - ph.lastUsage() > timeout.getDelayInMillis()) {
-                SharedIOUtil.close(ph);
-                if(log.isEnabled()) log.getLogger().info("session timed out protocol handler closed.");
-
-            } else {
-                timeout.reset(false);
-            }
-        }
-    }
 
     public static final long SESSION_TIMEOUT = (long) (Const.TimeInMillis.MINUTE.MILLIS * 2.5);
     private static final AtomicLong ID_COUNTER = new AtomicLong();
@@ -75,19 +54,29 @@ public abstract class ProtocolHandler
     protected final AtomicBoolean isClosed = new AtomicBoolean(false);
 
     protected volatile BaseSessionCallback<?> sessionCallback;
-    private final PHTimeout phTimeout;
+    private final IOTimeout ioTimeout;
 
 
+    /**
+     * @param enableTimeout true to close this handler when it is idle for
+     *                      {@link #SESSION_TIMEOUT}; false for no idle timer (sessions that
+     *                      legitimately idle: tunnels, push channels)
+     */
     protected ProtocolHandler(boolean enableTimeout) {
         this(enableTimeout ? SESSION_TIMEOUT : 0);
     }
 
+    /**
+     * @param timeout idle period in millis after which this handler is closed, by an
+     *                {@link IOTimeout} watching it as a {@link UsageTracker}; 0 or less for no
+     *                idle timer. The timer is cancelled when the handler closes.
+     */
     protected ProtocolHandler(long timeout) {
         updateUsage();
         if (timeout > 0)
-            phTimeout = new PHTimeout(this, timeout);
+            ioTimeout = new IOTimeout(timeout, this);
         else
-            phTimeout = null;
+            ioTimeout = null;
 
     }
 
@@ -183,8 +172,7 @@ public abstract class ProtocolHandler
                 close_internal();
             }
             finally {
-                if (phTimeout != null)
-                    phTimeout.timeout.cancel();
+                SharedIOUtil.close(ioTimeout);
             }
 
         }

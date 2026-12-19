@@ -413,6 +413,13 @@ public final class SSLUtil {
      * fatal invariant violations; {@code forcedClose} is set and an exception
      * is raised.
      * </p>
+     * <p>
+     * {@code CLOSED} is the close path: after {@code closeOutbound()} the engine reports
+     * {@code NEED_WRAP}, and the wrap that closes the outbound side produces the
+     * {@code close_notify} record with a {@code CLOSED} result. The record is sent with a
+     * single best-effort channel write (never the complete-or-fail loop, so a close cannot
+     * stall on a peer that stopped reading), then the session is closed.
+     * </p>
      *
      * @param config   current SSL session state
      * @param callback passed through to the next state handler
@@ -441,6 +448,25 @@ public final class SSLUtil {
                         config.getSSLConnectionHelper().publish(result.getHandshakeStatus(), callback);
                         break;
                     case CLOSED:
+                        // The wrap that closes the outbound side is the one that produces the
+                        // close_notify record: send it, or the peer can't tell this clean end
+                        // from a cut connection. One best-effort attempt, not the
+                        // complete-or-fail loop — a close must never stall on a peer that has
+                        // stopped reading; the record is a few dozen bytes.
+                        if (result.bytesProduced() > 0) {
+                            ByteBuffer netOut = config.getSSLIOBuffers().getOutBuffer();
+                            ((Buffer) netOut).flip();
+                            try {
+                                config.getChannel().write(netOut);
+                            } catch (Exception e) {
+                                // best effort: the peer is already gone. Not an error to
+                                // report — the session is closed right below either way.
+                                if (log.isEnabled())
+                                    log.getLogger().info("close_notify not sent: " + e);
+                            } finally {
+                                netOut.compact();
+                            }
+                        }
                         config.close();
                         break;
                 }

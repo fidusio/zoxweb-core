@@ -128,7 +128,16 @@ public class SSLNIOSocketHandler
 
     public SSLNIOSocketHandler(SSLContextInfo sslContextInfo, BaseSessionCallback<SSLSessionConfig> sessionCallback, boolean simpleStateMachine,
                                IPAddress rc) {
-        super(true);
+        this(sslContextInfo, sessionCallback, simpleStateMachine, rc, true);
+    }
+
+    /**
+     * Same as the four-argument constructor, with the idle-timeout circuit breaker selectable:
+     * {@code timeout = false} is for sessions that legitimately idle (tunnels, push channels).
+     */
+    public SSLNIOSocketHandler(SSLContextInfo sslContextInfo, BaseSessionCallback<SSLSessionConfig> sessionCallback, boolean simpleStateMachine,
+                               IPAddress rc, boolean timeout) {
+        super(timeout);
         SUS.checkIfNulls("context  can't be null", sslContextInfo);
         this.sslContextInfo = sslContextInfo;
         remoteConnection = rc;

@@ -113,6 +113,12 @@ It is not a leak.
 | `_finished` | no | — | — | `helper.notifySSLHandshakeFinished()` → the session's `SSLHandshakeFinished` target (unconditional; a thrown exception is terminal — session closed, no continuation), then `publish(current status)` **iff `netIn.position() > 0`** |
 | `_notHandshaking` | **yes** | net in | decryption buffer | loops unwrapping; `callback.accept(decryptionBuffer)` whenever `bytesProduced > 0`; exits on `BUFFER_UNDERFLOW` |
 
+`_needWrap` also carries the close: after `closeOutbound()` the engine reports `NEED_WRAP`, and the
+wrap that closes the outbound side returns status `CLOSED` **with** the `close_notify` record in the
+net out-buffer. The `CLOSED` branch sends that record with a single best-effort channel write, then
+closes the session. It is deliberately not the complete-or-fail loop: a close must never stall on a
+peer that has stopped reading.
+
 Status guards: `_needUnwrap`, `_needWrap` and `_notHandshaking` each re-check
 `config.getHandshakeStatus()` on entry and return silently if it no longer matches — a stale publish
 must never drive an engine step. `_notHandshaking`'s `else` branch re-publishes the *current* status
@@ -190,6 +196,22 @@ until the engine's outbound is done, the channel is shut, or `forcedClose` is se
 channels; cancel the selection keys (legacy, `@Deprecated`, effectively a `wakeup()`); close the
 `SSLConnectionHelper` and the `IOBuffers`; recache the decryption buffer; close the output stream.
 
+The drain loop is what puts `close_notify` on the wire: its `NEED_WRAP` publish reaches
+`_needWrap`, whose `CLOSED` branch writes the record (§5). A peer reading to the end of the stream
+therefore gets a clean end of stream, on TLS 1.2 and 1.3 alike (`SSLCloseNotifyTest`). A forced
+close skips the loop and sends nothing.
+
+**Close versus a writer on another thread.** A session's reads are serialized by key-interest
+gating, but writes are not: any thread may write through the session's output stream (a tunnel's
+other leg, a WebSocket push), and every TLS write wraps into the shared net out-buffer under that
+stream's monitor (`CommonChannelOutputStream.write` is the only caller of `sslChunkedWrite`).
+`close()` therefore recycles the `IOBuffers` pair under the same monitor, after the channel is
+closed: a write in flight on another thread fails at once on the closed channel and leaves the
+monitor before its buffer returns to the pool. A write that arrives after the close began is
+refused by the closed check at the top of `CommonChannelOutputStream.write`, before it touches the
+buffer. The close never waits on the monitor while the channel is still open, so a writer stuck
+against a peer that stopped reading cannot hold up a close.
+
 The handlers all tolerate `callback == null` precisely because of that drain loop. Note the
 ordering trap for any `SSLConnectionHelper` implementor: `SSLSessionConfig.close()` closes its
 helper *before* the owning session finishes its own teardown, so a helper whose `close()` tears
@@ -264,6 +286,18 @@ Rule 1 ("the app must survive"), and there is no hung-task protection anywhere b
   `SSLSessionConfig` and have been deleted; the static `SSLUtil.smartSSLWrap`/`smartSSLUnwrap` are
   **not** synchronized. The claim it makes (key-interest gating is the real serialization) is still
   correct — only the parenthetical about `synchronized` is stale.
+- **A close from a thread other than the session's read worker recycles the read-side buffers under
+  that worker.** `close()` recaches the net in-buffer and the decryption buffer at once, whichever
+  thread calls it. If the read worker is inside `_needUnwrap` / `_notHandshaking` at that moment, it
+  keeps using buffers the pool may already have handed to another session. The callers that close
+  from a foreign thread are the idle timeout, application code, and a writer whose channel write
+  failed (`_sslWrite` closes the stream, which closes the session). The universal tunnel avoids it
+  for its own closes with `LegGate`; the driver itself does not guard it.
+- **The close drain and a concurrent writer share the net out-buffer.** The drain loop's `NEED_WRAP`
+  step wraps into the net out-buffer without the output stream's monitor, because it must not wait
+  on a writer while the channel is still open. A write in flight on another thread at that instant
+  can interleave with the close record. It affects only the last bytes of a connection that is
+  ending.
 - `SSLSessionConfig.selectorController` is `@Deprecated` with a written removal plan: closing a
   channel already cancels its keys, so the two `cancelSelectionKey` calls only force a prompt
   `wakeup()`.
