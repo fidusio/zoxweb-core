@@ -8,18 +8,23 @@ import org.zoxweb.shared.util.SUS;
 
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public class FutureCallableRunnableTask<V>
         implements TaskExecutor, Future<V> {
 
-    public final LogWrapper log = new LogWrapper(FunctionalInterface.class).setEnabled(false);
+    public static final LogWrapper log = new LogWrapper(FutureCallableRunnableTask.class).setEnabled(false);
     private final Callable<V> callable;
     private final Runnable runnable;
     final TaskEvent taskEvent;
     private V result = null;
     private final boolean isFuture;
     final AtomicBoolean pendingExecution = new AtomicBoolean(true);
+    // WAITING -> RUNNING -> DONE (-> RUNNING again for a repeated task), or WAITING -> CANCELLED
+    private final AtomicInteger state = new AtomicInteger(WAITING);
+    private volatile Object marker = null;
+
 
     FutureCallableRunnableTask(TaskEvent te) {
         SUS.checkIfNulls("TaskEvent can't be null", te);
@@ -48,12 +53,32 @@ public class FutureCallableRunnableTask<V>
         taskEvent = new TaskEvent(source, true, this);
     }
 
+    @Override
+    public void setMarker(Object marker) {
+        this.marker = marker;
+    }
+    @Override
+    public Object getMarker() {
+        return marker;
+    }
+
     /**
      * @param event task event to be executed
      */
     @Override
     public void executeTask(TaskEvent event)
             throws Exception {
+
+        if (isCancelled())
+            return;
+
+        // claim the task: one compareAndSet decides between this worker and cancel()
+        if (!state.compareAndSet(WAITING, RUNNING)) {
+            if (state.get() == CANCELLED)
+                return;
+            // repeated run: the state was DONE
+            state.set(RUNNING);
+        }
 
         if (isFuture) {
             synchronized (this) {
@@ -70,7 +95,12 @@ public class FutureCallableRunnableTask<V>
             runnable.run();
         else
             taskEvent.getTaskExecutor().executeTask(taskEvent);
+    }
 
+
+    @Override
+    public boolean isRunning() {
+        return state.get() == RUNNING;
     }
 
     /**
@@ -78,17 +108,20 @@ public class FutureCallableRunnableTask<V>
      */
     @Override
     public void finishTask(TaskEvent event) {
-        if (callable != null) {
-            if (event.getExecutionException() != null) {
-                // if there was an exception while call
-                if (callable instanceof ExceptionCallback) {
-                    ((ConsumerCallback<V>) callable).exception(event.getExecutionException());
+        if(!isCancelled()) {
+            if (callable != null) {
+                if (event.getExecutionException() != null) {
+                    // if there was an exception while call
+                    if (callable instanceof ExceptionCallback) {
+                        ((ConsumerCallback<V>) callable).exception(event.getExecutionException());
+                    }
+                } else if (callable instanceof Consumer) {
+                    ((Consumer<V>) callable).accept(result);
                 }
-            } else if (callable instanceof Consumer) {
-                ((Consumer<V>) callable).accept(result);
             }
         }
         pendingExecution.set(false);
+        state.compareAndSet(RUNNING, DONE);
     }
 
 
@@ -100,7 +133,15 @@ public class FutureCallableRunnableTask<V>
      */
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-        return false;
+        // only a task that has not started can be cancelled
+        if (!state.compareAndSet(WAITING, CANCELLED))
+            return false;
+
+        // wake the threads blocked in get()
+        synchronized (this) {
+            notifyAll();
+        }
+        return true;
     }
 
     /**
@@ -108,7 +149,7 @@ public class FutureCallableRunnableTask<V>
      */
     @Override
     public boolean isCancelled() {
-        return false;
+        return state.get() == CANCELLED;
     }
 
     /**
@@ -117,7 +158,7 @@ public class FutureCallableRunnableTask<V>
     @Override
     public boolean isDone() {
         // this will cause error
-        return taskEvent.execCount() != 0 && !pendingExecution.get();
+        return isCancelled() || (taskEvent.execCount() != 0 && !pendingExecution.get());
     }
 
     /**
@@ -131,6 +172,9 @@ public class FutureCallableRunnableTask<V>
                 wait();
             }
         }
+
+        if (isCancelled())
+            throw new CancellationException();
 
         if (taskEvent.getExecutionException() != null) {
             throw new ExecutionException(taskEvent.getExecutionException());
@@ -155,6 +199,8 @@ public class FutureCallableRunnableTask<V>
             if (!isDone()) {
                 wait(unit.toMillis(timeout));
             }
+            if (isCancelled())
+                throw new CancellationException();
             if (!isDone())
                 throw new TimeoutException("Result not available yet");
         }

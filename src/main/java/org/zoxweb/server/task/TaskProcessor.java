@@ -93,45 +93,50 @@ public class TaskProcessor
                 if (event != null) {
                     // do the work
                     TaskExecutor te = event.getTaskExecutor();
-                    long delta = System.currentTimeMillis();
+                    if(!(te instanceof FutureCallableRunnableTask) || !((FutureCallableRunnableTask<?>) te).isCancelled())
+                    {
 
 
-                    //execute the task;
-                    if (te != null) {
-                        try {
-                            te.executeTask(event);
-                        } catch (Throwable e) {
-                            if (e instanceof Exception)
-                                event.setExecutionException((Exception) e);
-                            if (event.isStackTraceEnabled()) e.printStackTrace();
-                        }
+                        long delta = System.currentTimeMillis();
 
-                        // call the task finish task method
-                        try {
-                            te.finishTask(event);
-                        } catch (Throwable e) {
-                            if (event.isStackTraceEnabled()) e.printStackTrace();
-                        } finally {
-                            event.incExecCount();
-                            if (te instanceof Future)
+
+                        //execute the task;
+                        if (te != null) {
+                            try {
+                                te.executeTask(event);
+                            } catch (Throwable e) {
+                                if (e instanceof Exception)
+                                    event.setExecutionException((Exception) e);
+                                if (event.isStackTraceEnabled()) e.printStackTrace();
+                            }
+
+                            // call the task finish task method
+                            try {
+                                te.finishTask(event);
+                            } catch (Throwable e) {
+                                if (event.isStackTraceEnabled()) e.printStackTrace();
+                            } finally {
+                                event.incExecCount();
+                                if (te instanceof Future)
+                                    synchronized (te) {
+                                        te.notifyAll();
+                                    }
+
+                                tasksExecutedCounter.getAndIncrement();
+                            }
+
+                            if (executorNotify) {
                                 synchronized (te) {
-                                    te.notifyAll();
+                                    te.notify();
                                 }
-
-                            tasksExecutedCounter.getAndIncrement();
-                        }
-
-                        if (executorNotify) {
-                            synchronized (te) {
-                                te.notify();
                             }
                         }
+
+
+                        delta = System.currentTimeMillis() - delta;
+                        totalExecutionTime += delta;
+                        callCounter++;
                     }
-
-
-                    delta = System.currentTimeMillis() - delta;
-                    totalExecutionTime += delta;
-                    callCounter++;
                     // work is done reset the work event
                     queueInternalTask(null);
                 }
@@ -298,6 +303,7 @@ public class TaskProcessor
 
                     // we took the first available ExecutorThread
                     // and start processing the task
+
                     et.queueInternalTask(event);
                 }
 
@@ -689,7 +695,7 @@ public class TaskProcessor
     @Override
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
         log.getLogger().info("Method not implemented yet");
-        return null;
+        throw new UnsupportedOperationException("Method not implemented yet");
     }
 
 

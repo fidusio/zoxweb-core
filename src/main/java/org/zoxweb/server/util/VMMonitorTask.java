@@ -31,6 +31,7 @@ public class VMMonitorTask
     private Logger log;
     private Appointment appointment;
     private TaskSchedulerProcessor tsp;
+    private volatile boolean running = false;
 
 
     private Const.SizeInBytes sizeInBytes = Const.SizeInBytes.B;
@@ -47,6 +48,7 @@ public class VMMonitorTask
 
     @Override
     public void executeTask(TaskEvent event) {
+        running = true;
         Object[] params = event.getTaskExecutorParameters();
 
         if (params != null) {
@@ -81,6 +83,11 @@ public class VMMonitorTask
             Appointment apt = new AppointmentDefault(appointment.getDelayInMillis());
             tsp.queue(this, apt, this, log, apt, tsp);
         }
+        running = false;
     }
 
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
 }

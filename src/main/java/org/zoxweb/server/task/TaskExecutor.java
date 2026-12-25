@@ -27,6 +27,16 @@ import java.util.EventListener;
 public interface TaskExecutor
         extends EventListener {
 
+    // 0 = waiting, 1 = running, 2 = cancelled, 3 = done
+    int WAITING = 0;
+    int RUNNING = 1;
+    int CANCELLED = 2;
+    int DONE = 3;
+
+    default void setMarker(Object marker){}
+    default Object getMarker(){return null;}
+
+
     /**
      * This method is called by the TaskProcessor ExecutorThread to execute a task
      * This method must not throw any exception and in case it want to share a response
@@ -35,6 +45,8 @@ public interface TaskExecutor
      * @param event task event to be executed
      */
     void executeTask(TaskEvent event) throws Exception;
+
+    boolean isRunning();
 
     /**
      * Called after returning from TaskExecutor.executeTask();

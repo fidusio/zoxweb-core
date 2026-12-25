@@ -80,6 +80,7 @@ public class TaskSchedulerProcessorTest {
 
 		private long index = 0;
 		private static AtomicLong counter = new AtomicLong();
+		private volatile boolean running = false;
 
 		TaskExecutorImpl() {
 			index = counter.incrementAndGet();
@@ -89,18 +90,25 @@ public class TaskSchedulerProcessorTest {
 		 * @see org.zoxweb.server.task.TaskExecutor#executeTask(org.zoxweb.server.task.TaskEvent)
 		 */
 		public void executeTask(TaskEvent event) {
+			running = true;
 			long ts = System.currentTimeMillis();
 			Appointment tScheduler = (Appointment) event.getTaskExecutorParameters()[0];
 			System.out.println(index+":Called at:" + ts + " expiration:" + tScheduler.getExpirationInMillis() + " delta:" + (ts-tScheduler.getExpirationInMillis()) + " delay:" +tScheduler.getDelayInMillis() + " " + Thread.currentThread().getName());
 			
 		}
 
+		@Override
+		public boolean isRunning() {
+			return running;
+		}
+
 		/**
 		 * @see org.zoxweb.server.task.TaskExecutor#finishTask(org.zoxweb.server.task.TaskEvent)
 		 */
 		public void finishTask(TaskEvent event) {
-
+			running = false;
 		}
+
 	}
 	
 	public static void main(String[] args)

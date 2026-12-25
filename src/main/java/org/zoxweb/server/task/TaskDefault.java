@@ -15,6 +15,7 @@
  */
 package org.zoxweb.server.task;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -29,22 +30,30 @@ public abstract class TaskDefault
 
     protected AtomicLong executeCount = new AtomicLong();
     protected AtomicLong finishCount = new AtomicLong();
+    private final AtomicBoolean running = new AtomicBoolean(false);
+
 
     protected abstract void childExecuteTask(TaskEvent event);
 
     @Override
     public void finishTask(TaskEvent event) {
         finishCount.incrementAndGet();
+        running.set(false);
     }
 
     @Override
     public void executeTask(TaskEvent event) {
+        running.set(true);
         try {
             childExecuteTask(event);
         } catch (Exception e) {
             e.printStackTrace();
         }
         executeCount.incrementAndGet();
+    }
+    @Override
+    public boolean isRunning() {
+        return running.get();
     }
 
     public long getExecutionCallbackCount() {
