@@ -4,6 +4,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -188,5 +190,91 @@ public class FutureCancelTest {
         assertTrue(executed.await(5, TimeUnit.SECONDS));
         assertTrue(finished.await(5, TimeUnit.SECONDS));
         waitForIdle();
+    }
+
+    @Test
+    public void cancelMarkedCancelsOnlyMatchingTasks() throws Exception {
+        CountDownLatch release = holdAllWorkers();
+        AtomicInteger ranA = new AtomicInteger();
+        AtomicInteger ranB = new AtomicInteger();
+        List<Future<Integer>> marked = new ArrayList<>();
+        List<Future<Integer>> others = new ArrayList<>();
+        // the dispatcher takes the first task out of the queue while it waits for a worker
+        tp.execute(() -> {
+        });
+        for (int i = 0; i < 3; i++)
+            marked.add(tp.submitWithMarker(ranA::incrementAndGet, "A"));
+        for (int i = 0; i < 2; i++)
+            others.add(tp.submitWithMarker(ranB::incrementAndGet, "B"));
+
+        assertEquals(3, tp.cancelMarked("A"));
+        // already cancelled, nothing left to cancel
+        assertEquals(0, tp.cancelMarked("A"));
+
+        for (Future<Integer> f : marked) {
+            assertTrue(f.isCancelled());
+            assertThrows(CancellationException.class, f::get);
+        }
+
+        release.countDown();
+        for (Future<Integer> f : others) {
+            assertNotNull(f.get(5, TimeUnit.SECONDS));
+            assertFalse(f.isCancelled());
+        }
+        waitForIdle();
+        assertEquals(0, ranA.get());
+        assertEquals(2, ranB.get());
+        assertEquals(WORKERS, tp.availableExecutorThreads());
+    }
+
+    @Test
+    public void cancelMarkedWithNoMatch() throws Exception {
+        CountDownLatch release = holdAllWorkers();
+        Future<String> f = tp.submitWithMarker(() -> "value", "A");
+        assertEquals(0, tp.cancelMarked(null));
+        assertEquals(0, tp.cancelMarked(""));
+        assertEquals(0, tp.cancelMarked("unknown"));
+        release.countDown();
+        assertEquals("value", f.get(5, TimeUnit.SECONDS));
+        waitForIdle();
+    }
+
+    @Test
+    public void cancelMarkedScheduledTaskHandedToPool() throws Exception {
+        TaskSchedulerProcessor tsp = new TaskSchedulerProcessor(tp);
+        try {
+            CountDownLatch release = holdAllWorkers();
+            AtomicBoolean ran = new AtomicBoolean(false);
+            Future<String> f;
+            int cancelled = 0;
+            try {
+                // the dispatcher takes the first task out of the queue while it waits for a worker
+                tp.execute(() -> {
+                });
+                f = tsp.scheduleWithMarker(() -> {
+                    ran.set(true);
+                    return "value";
+                }, 0, TimeUnit.MILLISECONDS, "S");
+
+                // the scheduler hands the task to the pool where it waits behind the held workers
+                long deadline = System.currentTimeMillis() + 5000;
+                while (cancelled == 0 && System.currentTimeMillis() < deadline) {
+                    cancelled = tp.cancelMarked("S");
+                    if (cancelled == 0)
+                        Thread.sleep(10);
+                }
+            } finally {
+                release.countDown();
+            }
+            assertEquals(1, cancelled);
+            assertTrue(f.isCancelled());
+            assertThrows(CancellationException.class, f::get);
+
+            waitForIdle();
+            assertFalse(ran.get());
+            assertEquals(WORKERS, tp.availableExecutorThreads());
+        } finally {
+            tsp.close();
+        }
     }
 }

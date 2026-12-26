@@ -33,8 +33,8 @@ public interface TaskExecutor
     int CANCELLED = 2;
     int DONE = 3;
 
-    default void setMarker(Object marker){}
-    default Object getMarker(){return null;}
+    default void setMarker(String marker){}
+    default String getMarker(){return null;}
 
 
     /**

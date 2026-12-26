@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 
@@ -93,10 +94,7 @@ public class TaskProcessor
                 if (event != null) {
                     // do the work
                     TaskExecutor te = event.getTaskExecutor();
-                    if(!(te instanceof FutureCallableRunnableTask) || !((FutureCallableRunnableTask<?>) te).isCancelled())
-                    {
-
-
+                    if (!(te instanceof FutureCallableRunnableTask) || !((FutureCallableRunnableTask<?>) te).isCancelled()) {
                         long delta = System.currentTimeMillis();
 
 
@@ -416,9 +414,33 @@ public class TaskProcessor
     }
 
 
+    /**
+     * Cancel the waiting tasks that carry the marker. The tasks stay in the queue,
+     * the worker that receives a cancelled task skips it.
+     * The task already taken out of the queue by the dispatcher is not seen.
+     *
+     * @param marker of the tasks to cancel
+     * @return the number of tasks cancelled
+     */
+    public int cancelMarked(String marker) {
+        if (SUS.isEmpty(marker))
+            return 0;
+
+        AtomicInteger ret = new AtomicInteger();
+        // the walk holds the tasksQueue lock, nothing is queued or dequeued meanwhile
+        tasksQueue.forEach(event -> {
+            TaskExecutor te = event.getTaskExecutor();
+            if (te instanceof FutureCallableRunnableTask
+                    && marker.equals(te.getMarker())
+                    && ((FutureCallableRunnableTask<?>) te).cancelIfWaiting())
+                ret.incrementAndGet();
+        });
+        return ret.get();
+    }
+
     @Override
     public void execute(Runnable command) {
-        if(log.isEnabled()) log.getLogger().info("new command: " + command);
+        if (log.isEnabled()) log.getLogger().info("new command: " + command);
         if (command != null)
             queueTask(new FutureCallableRunnableTask<>(command, null, false, this).taskEvent);
     }
@@ -545,8 +567,12 @@ public class TaskProcessor
      */
     @Override
     public <T> Future<T> submit(Callable<T> task) {
-        if(log.isEnabled()) log.getLogger().info("new command: " + task);
+        return submitWithMarker(task, null);
+    }
+    public <T> Future<T> submitWithMarker(Callable<T> task, String marker) {
+        if (log.isEnabled()) log.getLogger().info("new command: " + task);
         FutureCallableRunnableTask<T> cct = new FutureCallableRunnableTask<T>(task, this);
+        cct.setMarker(marker);
         queueTask(cct.taskEvent);
         return cct;
     }
@@ -565,8 +591,12 @@ public class TaskProcessor
      */
     @Override
     public <T> Future<T> submit(Runnable task, T result) {
-        if(log.isEnabled()) log.getLogger().info("new command: " + task);
+       return submitWithMarker(task, result, null);
+    }
+    public <T> Future<T> submitWithMarker(Runnable task, T result, String marker) {
+        if (log.isEnabled()) log.getLogger().info("new command: " + task);
         FutureCallableRunnableTask<T> cct = new FutureCallableRunnableTask<>(task, result, true, this);
+        cct.setMarker(marker);
         queueTask(cct.taskEvent);
         return cct;
     }
@@ -584,7 +614,7 @@ public class TaskProcessor
      */
     @Override
     public Future<?> submit(Runnable task) {
-        return submit(task, null);
+        return submitWithMarker(task, null, null);
     }
 
     /**

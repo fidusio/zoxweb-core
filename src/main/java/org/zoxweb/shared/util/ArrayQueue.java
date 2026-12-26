@@ -1,6 +1,7 @@
 package org.zoxweb.shared.util;
 
 import java.util.Arrays;
+import java.util.function.Consumer;
 
 public class ArrayQueue<O>
         implements SimpleQueueInterface<O> {
@@ -69,6 +70,24 @@ public class ArrayQueue<O>
         }
 
         return null;
+    }
+
+
+    /**
+     * Visit every queued object, oldest first, while holding the queue lock.
+     * The queue content is not modified.
+     *
+     * @param visitor called once per queued object
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized void forEach(Consumer<? super O> visitor) {
+        int index = head;
+        for (int i = 0; i < size; i++) {
+            if (index == array.length) {
+                index = 0;
+            }
+            visitor.accept((O) array[index++]);
+        }
     }
 
 

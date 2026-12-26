@@ -22,6 +22,7 @@ import org.zoxweb.shared.data.events.EventListenerManager;
 import org.zoxweb.shared.util.NVGenericMap;
 import org.zoxweb.shared.util.SUS;
 
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -217,7 +218,7 @@ public class TaskUtil {
         if (durationInMillis < 1)
             throw new IllegalArgumentException("wait time must be greater than 0 millis second.");
         do {
-            if(exitCondition != null && exitCondition.getAsBoolean())
+            if (exitCondition != null && exitCondition.getAsBoolean())
                 break;
             sleep(durationInMillis);
             // check after wait for reason
@@ -376,5 +377,36 @@ public class TaskUtil {
 
         return System.currentTimeMillis();
     }
+
+    /**
+     * Cancel the waiting tasks that carry the marker, in the default scheduler and the default task processor.
+     *
+     * @param marker of the tasks to cancel
+     * @return the number of tasks cancelled
+     */
+    public static int cancelMarked(String marker) {
+        return defaultTaskScheduler().cancelMarked(marker) + defaultTaskProcessor().cancelMarked(marker);
+    }
+
+    public static <V> FutureCallableRunnableTask<V> submitWithMarker(Runnable task, String marker) {
+        return (FutureCallableRunnableTask<V>) defaultTaskProcessor().submitWithMarker(task, null, marker);
+    }
+
+    public static <V> FutureCallableRunnableTask<V> submitWithMarker(Runnable task, V result, String marker) {
+        return (FutureCallableRunnableTask<V>) defaultTaskProcessor().submitWithMarker(task, result, marker);
+    }
+
+    public static <V> FutureCallableRunnableTask<V> submitWithMarker(Callable<V> task, String marker) {
+        return (FutureCallableRunnableTask<V>) defaultTaskProcessor().submitWithMarker(task, marker);
+    }
+
+    public static <V> TaskSchedulerProcessor.TaskSchedulerAppointment<V> scheduleWithMarker(Runnable command, long delay, TimeUnit unit, String marker) {
+        return defaultTaskScheduler().scheduleWithMarker(command, delay, unit, marker);
+    }
+
+    public static <V> TaskSchedulerProcessor.TaskSchedulerAppointment<V> scheduleWithMarker(Callable<V> command, long delay, TimeUnit unit, String marker) {
+        return defaultTaskScheduler().scheduleWithMarker(command, delay, unit, marker);
+    }
+
 
 }

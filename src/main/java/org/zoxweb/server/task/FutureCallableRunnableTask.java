@@ -23,7 +23,7 @@ public class FutureCallableRunnableTask<V>
     final AtomicBoolean pendingExecution = new AtomicBoolean(true);
     // WAITING -> RUNNING -> DONE (-> RUNNING again for a repeated task), or WAITING -> CANCELLED
     private final AtomicInteger state = new AtomicInteger(WAITING);
-    private volatile Object marker = null;
+    private volatile String marker = null;
 
 
     FutureCallableRunnableTask(TaskEvent te) {
@@ -54,11 +54,11 @@ public class FutureCallableRunnableTask<V>
     }
 
     @Override
-    public void setMarker(Object marker) {
+    public void setMarker(String marker) {
         this.marker = marker;
     }
     @Override
-    public Object getMarker() {
+    public String getMarker() {
         return marker;
     }
 
@@ -133,6 +133,15 @@ public class FutureCallableRunnableTask<V>
      */
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
+        return cancelIfWaiting();
+    }
+
+    /**
+     * Cancel the task if it has not started yet.
+     *
+     * @return true if the task was cancelled, false if it already started, finished or was cancelled
+     */
+    final boolean cancelIfWaiting() {
         // only a task that has not started can be cancelled
         if (!state.compareAndSet(WAITING, CANCELLED))
             return false;

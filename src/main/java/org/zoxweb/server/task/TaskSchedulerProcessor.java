@@ -38,29 +38,33 @@ public class TaskSchedulerProcessor
         private final long repeatDelay;
         private final boolean fixedRate;
 
-        private TaskSchedulerAppointment(Appointment appointment, TaskEvent te) {
+        private TaskSchedulerAppointment(Appointment appointment, TaskEvent te, String marker) {
             super(te);
             this.appointment = appointment;
+            setMarker(marker);
             repeatDelay = -1;
             fixedRate = false;
         }
 
-        private TaskSchedulerAppointment(Appointment appointment, Callable<V> callable) {
+        private TaskSchedulerAppointment(Appointment appointment, Callable<V> callable, String marker) {
             super(callable, TaskSchedulerProcessor.this);
             this.appointment = appointment;
+            setMarker(marker);
             repeatDelay = -1;
             fixedRate = false;
         }
 
-        private TaskSchedulerAppointment(Appointment appointment, Runnable runnable, V result, boolean isFuture) {
+        private TaskSchedulerAppointment(Appointment appointment, Runnable runnable, V result, boolean isFuture, String marker) {
             super(runnable, result, isFuture, TaskSchedulerProcessor.this);
             this.appointment = appointment;
+            setMarker(marker);
             repeatDelay = -1;
             fixedRate = false;
         }
 
-        private TaskSchedulerAppointment(Appointment appointment, Runnable runnable, long repeatDelay, boolean fixedRate) {
+        private TaskSchedulerAppointment(Appointment appointment, Runnable runnable, long repeatDelay, boolean fixedRate, String marker) {
             super(runnable, null, false, TaskSchedulerProcessor.this);
+            setMarker(marker);
             this.appointment = appointment;
             this.repeatDelay = repeatDelay;
             this.fixedRate = fixedRate;
@@ -193,7 +197,7 @@ public class TaskSchedulerProcessor
          */
         @Override
         public boolean isCancelled() {
-            return isClosed();
+            return isClosed() || super.isCancelled();
         }
 
         @Override
@@ -249,7 +253,7 @@ public class TaskSchedulerProcessor
     public void close() {
         if (live.getAndSet(false)) {
             synchronized (this) {
-                    notify();
+                notify();
             }
             synchronized (queue) {
                 queue.notify();
@@ -272,7 +276,7 @@ public class TaskSchedulerProcessor
     }
 
     public Appointment queue(Appointment a, TaskEvent te) {
-        return queue(new TaskSchedulerAppointment<>(a == null ? new AppointmentDefault(0) : a, te));
+        return queue(new TaskSchedulerAppointment<>(a == null ? new AppointmentDefault(0) : a, te, null));
     }
 
     /**
@@ -297,7 +301,7 @@ public class TaskSchedulerProcessor
      */
     public Appointment queue(long delayInMillis, Runnable task) {
         if (task != null)
-            return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(delayInMillis, System.nanoTime()), task, null, true));
+            return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(delayInMillis, System.nanoTime()), task, null, true, null));
 //					new FutureCallableRunnableTask<>(task, null, true, this)));
 //					new TaskEvent(this, new RunnableTask(task))));
 
@@ -306,14 +310,14 @@ public class TaskSchedulerProcessor
 
     public Appointment queue(Appointment appointment, Runnable command) {
         if (command != null)
-            return queue(new TaskSchedulerAppointment<>(appointment == null ? new AppointmentDefault() : appointment, command, null, true));
+            return queue(new TaskSchedulerAppointment<>(appointment == null ? new AppointmentDefault() : appointment, command, null, true, null));
 //					new TaskEvent(this, new RunnableTask(command))));
 
         return null;
     }
 
 
-    private TaskSchedulerAppointment<?> queue(TaskSchedulerAppointment<?> te) {
+    TaskSchedulerAppointment<?> queue(TaskSchedulerAppointment<?> te) {
         if (!live.get()) {
             throw new IllegalArgumentException("TaskSchedulerProcessor is dead");
         }
@@ -488,9 +492,13 @@ public class TaskSchedulerProcessor
      */
     @Override
     public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
-
-        return (ScheduledFuture<?>) queue(TimeUnit.MILLISECONDS.convert(delay, unit), command);
+        return scheduleWithMarker(command, delay, unit, null);
     }
+
+    public <V> TaskSchedulerAppointment<V> scheduleWithMarker(Runnable command, long delay, TimeUnit unit, String marker) {
+        return (TaskSchedulerAppointment<V>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(TimeUnit.MILLISECONDS.convert(delay, unit)), command, null, true,  marker));
+    }
+
 
     /**
      * Submits a value-returning one-shot task that becomes enabled
@@ -506,8 +514,11 @@ public class TaskSchedulerProcessor
      */
     @Override
     public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
-        return (ScheduledFuture<V>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(TimeUnit.MILLISECONDS.convert(delay, unit)), callable));
-//				new FutureCallableRunnableTask<>(callable, this)));
+        return scheduleWithMarker(callable, delay, unit, null);
+    }
+
+    public <V> TaskSchedulerAppointment<V> scheduleWithMarker(Callable<V> callable, long delay, TimeUnit unit, String marker) {
+        return (TaskSchedulerAppointment<V>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(TimeUnit.MILLISECONDS.convert(delay, unit)), callable, marker));
     }
 
     /**
@@ -554,7 +565,7 @@ public class TaskSchedulerProcessor
         return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(TimeUnit.MILLISECONDS.convert(initialDelay, unit)),
                 command,
                 TimeUnit.MILLISECONDS.convert(period, unit),
-                true));
+                true, null));
     }
 
     /**
@@ -597,7 +608,7 @@ public class TaskSchedulerProcessor
         return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(TimeUnit.MILLISECONDS.convert(initialDelay, unit)),
                 command,
                 TimeUnit.MILLISECONDS.convert(delay, unit),
-                false));
+                false, null));
     }
 
     /**
@@ -722,7 +733,7 @@ public class TaskSchedulerProcessor
      */
     @Override
     public <T> Future<T> submit(Callable<T> task) {
-        return (Future<T>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task));
+        return (Future<T>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task, null));
         //new FutureCallableRunnableTask<>(task, this)));
     }
 
@@ -740,7 +751,11 @@ public class TaskSchedulerProcessor
      */
     @Override
     public <T> Future<T> submit(Runnable task, T result) {
-        return (Future<T>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task, result, true));
+        return submitWithMarker(task, result, null);
+    }
+
+    public <T> Future<T> submitWithMarker(Runnable task, T result, String marker) {
+        return (Future<T>) queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task, result, true, marker));
         //new FutureCallableRunnableTask<>(task, result, true, this)));
     }
 
@@ -757,8 +772,7 @@ public class TaskSchedulerProcessor
      */
     @Override
     public Future<?> submit(Runnable task) {
-        return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task, null, false));
-        //new FutureCallableRunnableTask<>(task, null, false, this)));
+        return queue(new TaskSchedulerAppointment<>(new AppointmentDefault(), task, null, false, null));
     }
 
     /**
@@ -816,6 +830,24 @@ public class TaskSchedulerProcessor
     @Override
     public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit) throws InterruptedException {
         throw new UnsupportedOperationException("Method not implemented yet");
+    }
+
+
+    public int cancelMarked(String marker) {
+        if(SUS.isNotEmpty(marker)) {
+            int ret = 0;
+            synchronized (queue) {
+                for(TaskSchedulerAppointment te :  queue.toArray(new TaskSchedulerAppointment[queue.size()])) {
+                    if(marker.equals(te.getMarker())) {
+                        te.cancel();
+                        ret++;
+                    }
+                }
+                return ret;
+            }
+        }
+
+        return 0;
     }
 
     /**
