@@ -4,6 +4,7 @@ import org.zoxweb.server.logging.LogWrapper;
 import org.zoxweb.shared.task.CallableConsumer;
 import org.zoxweb.shared.task.ConsumerCallback;
 import org.zoxweb.shared.task.ExceptionCallback;
+import org.zoxweb.shared.util.Cancellable;
 import org.zoxweb.shared.util.SUS;
 
 import java.util.concurrent.*;
@@ -12,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public class FutureCallableRunnableTask<V>
-        implements TaskExecutor, Future<V> {
+        implements TaskExecutor, Future<V>, Cancellable {
 
     public static final LogWrapper log = new LogWrapper(FutureCallableRunnableTask.class).setEnabled(false);
     private final Callable<V> callable;
@@ -151,6 +152,14 @@ public class FutureCallableRunnableTask<V>
             notifyAll();
         }
         return true;
+    }
+
+    /**
+     * @return true if canceled
+     */
+    @Override
+    public boolean cancel() {
+        return cancelIfWaiting();
     }
 
     /**

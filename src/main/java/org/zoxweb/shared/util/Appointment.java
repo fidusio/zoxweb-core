@@ -25,7 +25,7 @@ import java.util.concurrent.Delayed;
  * The appointment interface.
  */
 public interface Appointment
-        extends CloseableType, Delayed, WaitTime<Appointment> {
+        extends CloseableType, Delayed, Cancellable, WaitTime<Appointment> {
 
     Comparator<Appointment> EQUAL_COMPARATOR = new AppointmentComparator();
 
@@ -53,11 +53,7 @@ public interface Appointment
      */
     long getExpirationInMillis();
 
-    /**
-     * Cancel operation.
-     * @return true if canceled
-     */
-    boolean cancel();
+
 
     /**
      * Adjusted expiration to granular precision beyond millis

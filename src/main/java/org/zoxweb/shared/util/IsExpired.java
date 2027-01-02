@@ -13,7 +13,6 @@ public interface IsExpired {
     /**
      * expire the implementation
      */
-    default void expire() {
-    }
+    default void expire() {}
 
 }

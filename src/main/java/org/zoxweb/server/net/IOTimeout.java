@@ -4,6 +4,7 @@ import org.zoxweb.server.logging.LogWrapper;
 import org.zoxweb.server.task.TaskUtil;
 import org.zoxweb.shared.io.SharedIOUtil;
 import org.zoxweb.shared.util.Appointment;
+import org.zoxweb.shared.util.Cancellable;
 import org.zoxweb.shared.util.UsageTracker;
 
 import java.util.Set;
@@ -18,14 +19,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * The timer starts with the first tracker, in the constructor or in a later
  * {@link #addUsageTracker(UsageTracker...)}. Trackers can be added and removed at any time,
  * from any thread.
+ * <p>
+ * Two ways to end it: {@link #close()} stops the timer and closes every tracker,
+ * {@link #cancel()} stops the timer and leaves the trackers open.
  */
-public class IOTimeout implements Runnable, AutoCloseable {
+public class IOTimeout implements Runnable, AutoCloseable, Cancellable {
     public static final LogWrapper log = new LogWrapper(IOTimeout.class).setEnabled(false);
     protected final long duration;
     protected volatile Appointment timeout = null;
     // read by the scheduler while workers may add or remove
-    protected final Set<UsageTracker> trackers = new CopyOnWriteArraySet<>();
+    private final Set<UsageTracker> trackers = new CopyOnWriteArraySet<>();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
 
     /**
      * @param duration the idle period in millis, also the interval between two checks
@@ -62,7 +67,7 @@ public class IOTimeout implements Runnable, AutoCloseable {
 
     /**
      * Add trackers to watch; nulls are skipped. Starts the timer if it is not running yet.
-     * Nothing is added once this timeout is closed.
+     * Nothing is added once this timeout is closed or cancelled.
      *
      * @param toAdd the trackers
      */
@@ -71,7 +76,7 @@ public class IOTimeout implements Runnable, AutoCloseable {
             return;
         // the monitor is for two adders only: the timer is started once
         synchronized (this) {
-            if (closed.get())
+            if (closed.get() || isCancelled())
                 return;
             for (UsageTracker tracker : toAdd) {
                 if (tracker != null)
@@ -115,13 +120,46 @@ public class IOTimeout implements Runnable, AutoCloseable {
 
     /**
      * Cancels the timer and closes every tracker. Safe to call more than once, and from a
-     * tracker's own close.
+     * tracker's own close. Does nothing once this timeout is cancelled.
      */
     @Override
     public void close() {
-        if (closed.compareAndSet(false, true)) {
+        if (!isCancelled() && closed.compareAndSet(false, true)) {
             SharedIOUtil.close(timeout);
             SharedIOUtil.close(trackers.toArray(new UsageTracker[0]));
         }
+    }
+
+    /**
+     * Stops the timer and forgets the trackers without closing them: they stay open and are
+     * no longer watched. After it {@link #close()} does nothing and
+     * {@link #addUsageTracker(UsageTracker...)} adds nothing. Safe to call more than once.
+     *
+     * @return always true
+     */
+    @Override
+    public synchronized boolean cancel() {
+        if(cancelled.compareAndSet(false, true)) {
+
+            if (timeout != null) {
+                timeout.cancel();
+            }
+
+            trackers.clear();
+        }
+        return true;
+
+    }
+
+    /**
+     * @return true once {@link #cancel()} was called
+     */
+    @Override
+    public boolean isCancelled() {
+        return cancelled.get();
+    }
+
+    public UsageTracker[] trackers() {
+        return trackers.toArray(new UsageTracker[0]);
     }
 }

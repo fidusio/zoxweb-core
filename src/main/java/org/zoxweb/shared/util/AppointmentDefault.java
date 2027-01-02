@@ -21,13 +21,13 @@ import java.io.Serializable;
 import java.util.concurrent.TimeUnit;
 
 @SuppressWarnings("serial")
-public class AppointmentDefault
+public   class AppointmentDefault
         implements Appointment, Serializable {
 
     private long delay;
     private long expiration;
     private long expirationInMicros;
-    private boolean isClosed = false;
+    private volatile boolean isClosed = false;
 
 
     public AppointmentDefault() {
@@ -81,6 +81,14 @@ public class AppointmentDefault
 
     @Override
     public boolean cancel() {
+        return false;
+    }
+
+    /**
+     * @return true if already cancelled
+     */
+    @Override
+    public boolean isCancelled() {
         return false;
     }
 
